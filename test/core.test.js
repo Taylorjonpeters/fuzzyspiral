@@ -84,6 +84,63 @@ describe("emit", () => {
   });
 });
 
+describe("vertical fuzz", () => {
+  const p = parseGcode(bambuGcode({ layers: 5 }));
+  const withZ = (z, extra = {}) => applyFuzz(p, { ...everywhere, fuzz: { seed: 7, zJitter: z, ...extra } }).out;
+  const flat = withZ(0);
+  const bumpy = withZ(0.06);
+
+  it("is off by default: every point stays on its layer", () => {
+    for (const segs of flat) for (const s of segs ?? []) expect(s.to.z).toBeCloseTo(s.to.z, 9);
+    const k = 3;
+    for (const s of flat[k]) expect(s.to.z).toBe(p.runs[k].from.z);
+  });
+
+  it("leaves the sideways fuzz exactly as it was", () => {
+    bumpy.forEach((segs, k) => {
+      if (!segs) return;
+      segs.forEach((s, i) => {
+        expect(s.to.x).toBe(flat[k][i].to.x);
+        expect(s.to.y).toBe(flat[k][i].to.y);
+        expect(s.e).toBe(flat[k][i].e);
+      });
+    });
+  });
+
+  it("moves points up and down, never further than zJitter", () => {
+    const k = 3;
+    const dz = bumpy[k].map((s) => s.to.z - p.runs[k].from.z);
+    expect(Math.max(...dz)).toBeGreaterThan(0.01);
+    expect(Math.min(...dz)).toBeLessThan(-0.01);
+    for (const d of dz) expect(Math.abs(d)).toBeLessThanOrEqual(0.06 + 1e-9);
+  });
+
+  it("still ends every run on its seam, at its original height", () => {
+    bumpy.forEach((segs, k) => {
+      if (segs) expect(segs.at(-1).to).toEqual(p.runs[k].segs.at(-1).to);
+    });
+  });
+
+  it("is repeatable", () => {
+    expect(withZ(0.06)).toEqual(bumpy);
+  });
+
+  it("only ever lifts on layer 1, so it cannot scrape the bed", () => {
+    const first = withZ(0.1, { skipFirstLayer: false });
+    p.runs.forEach((run, k) => {
+      if (run.layer !== 1 || !first[k]) return;
+      for (const s of first[k]) expect(s.to.z).toBeGreaterThanOrEqual(run.from.z - 1e-9);
+    });
+  });
+
+  it("writes Z into the exported G-code only where it changed", () => {
+    const text = emitGcode(p, bumpy);
+    const withZ = /^G1 X\S+ Y\S+ Z\S+ E/m;
+    expect(text).toMatch(withZ);
+    expect(emitGcode(p, flat)).not.toMatch(withZ);
+  });
+});
+
 describe("fuzz", () => {
   const p = parseGcode(bambuGcode({ layers: 5 }));
   const res = applyFuzz(p, everywhere);

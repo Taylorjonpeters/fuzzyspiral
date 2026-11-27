@@ -43,6 +43,14 @@ byte-identical and in its original order, and PNGs are stored uncompressed.
   means a hole. Air is outside a contour and inside a hole. Open runs use the side facing away
   from the object's center.
 - Corners are offset along the average of the two edge normals.
+- **Vertical fuzz** (`zJitter`, mm, default 0 = off): each moved point also gets a Z offset of
+  `zJitter · mask · r`, `r` in [-1, 1]. It is meant to stay a fraction of the layer height
+  (0.02 to 0.1 mm). It draws from its own seeded stream, once per point whether or not it is on,
+  so enabling it never changes the sideways fuzz and 0 gives byte-identical output. A run's seam
+  keeps its original Z, and layer 1 is only ever lifted, never lowered. E per mm still uses the XY
+  length, which undercounts the 3D length by a negligible amount at these heights.
+  Not yet printed: a printer may react to the extra Z moves, and Bambu's first-layer and
+  z-offset behaviour are untested.
 - Unmoved interior samples are dropped as collinear. A segment whose start, end and samples all
   have mask 0 is copied as-is. A run with no moved point is emitted as its original lines.
 - `skipFirstLayer` (default on) leaves layer 1 smooth for bed adhesion.

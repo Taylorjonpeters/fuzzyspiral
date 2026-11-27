@@ -11,6 +11,8 @@ import { airSides, runPoints, outerProfiles } from "./geometry.js";
 /**
  * @typedef {object} FuzzSettings
  * @property {number} thickness      max sideways offset, mm (Bambu default 0.3)
+ * @property {number} zJitter        max vertical offset, mm, added on top of the sideways fuzz; 0 = off.
+ *   Meant to stay well under a layer height (0.02 to 0.1 mm): it adds a faint ripple between layers
  * @property {number} pointDist      mean spacing of new points, mm (Bambu default 0.8)
  * @property {'classic'|'perlin'} noise
  * @property {number} noiseScale     perlin feature size, mm
@@ -35,6 +37,7 @@ import { airSides, runPoints, outerProfiles } from "./geometry.js";
 
 export const DEFAULT_FUZZ = {
   thickness: 0.3,
+  zJitter: 0,
   pointDist: 0.8,
   noise: "classic",
   noiseScale: 1.5,
@@ -119,7 +122,7 @@ export function applyFuzz(parsed, settings) {
       stats.pointsAfter += run.segs.length;
       return null;
     }
-    const res = fuzzRun(run, sides[idx], F, spacing, mask, perlin, rng((F.seed * 2654435761) ^ (idx + 1)));
+    const res = fuzzRun(run, sides[idx], F, spacing, mask, perlin, rng((F.seed * 2654435761) ^ (idx + 1)), rng(((F.seed * 2654435761) ^ (idx + 1)) ^ 0x5bd1e995));
     stats.pointsAfter += res ? res.length : run.segs.length;
     if (res) stats.runsChanged++;
     return res;
@@ -130,7 +133,7 @@ export function applyFuzz(parsed, settings) {
 /**
  * @returns {OutSeg[] | null}  null when no point of the run is fuzzed
  */
-function fuzzRun(run, side, F, spacing, mask, perlin, rand) {
+function fuzzRun(run, side, F, spacing, mask, perlin, rand, randZ) {
   const pts = runPoints(run);
   const n = run.segs.length;
   const noiseAt = (p) => {
@@ -142,6 +145,19 @@ function fuzzRun(run, side, F, spacing, mask, perlin, rand) {
     // regardless of the mask, so editing the pattern doesn't reshuffle the noise.
     const r = rand();
     return F.mode === "outward" ? r : r * 2 - 1;
+  };
+  // Vertical jitter has its own random stream, drawn once per point whether or not zJitter is on,
+  // so turning it on never reshuffles the sideways fuzz, and it is consumed independently of the mask.
+  const zNoiseAt = (p) => {
+    if (F.noise === "perlin") {
+      return Math.max(-1, Math.min(1, 1.6 * perlin(p.x / F.noiseScale + 57.3, p.y / F.noiseScale + 91.7, p.z / F.noiseScale + 13.1)));
+    }
+    return randZ() * 2 - 1;
+  };
+  /** Vertical offset for a point. On layer 1 it only ever goes up, so it cannot scrape the bed. */
+  const zOff = (amp, r) => {
+    const o = F.zJitter * amp * r;
+    return run.layer <= 1 && o < 0 ? 0 : o;
   };
   const m = (p) => mask(p, run);
   const normal = (k) => {
@@ -168,7 +184,7 @@ function fuzzRun(run, side, F, spacing, mask, perlin, rand) {
     while (d < len) {
       const t = d / len;
       const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
-      samples.push({ p, r: noiseAt(p), amp: m(p) });
+      samples.push({ p, r: noiseAt(p), rz: zNoiseAt(p), amp: m(p) });
       d += spacing * (0.75 + rand() * 0.5);
     }
     carry = len > 0 ? d - len : carry;
@@ -177,6 +193,7 @@ function fuzzRun(run, side, F, spacing, mask, perlin, rand) {
     const last = k === n - 1;
     const endAmp = last ? 0 : vertexMask[k + 1];
     const endR = noiseAt(b);
+    const endRz = zNoiseAt(b);
     const prevMoved = prev !== a;
 
     if (len === 0 || (!prevMoved && endAmp === 0 && samples.every((s) => s.amp === 0))) {
@@ -194,7 +211,7 @@ function fuzzRun(run, side, F, spacing, mask, perlin, rand) {
     for (const s of samples) {
       if (s.amp <= 0) continue; // an unmoved interior point is collinear: drop it
       const off = F.thickness * s.amp * s.r;
-      push({ x: s.p.x + nrm.x * off, y: s.p.y + nrm.y * off, z: s.p.z }, s.amp);
+      push({ x: s.p.x + nrm.x * off, y: s.p.y + nrm.y * off, z: s.p.z + zOff(s.amp, s.rz) }, s.amp);
     }
     if (endAmp > 0) {
       // Offset a corner along the average of its two edges' normals, so it doesn't pinch.
@@ -203,7 +220,7 @@ function fuzzRun(run, side, F, spacing, mask, perlin, rand) {
       const vl = Math.hypot(vx, vy) || 1;
       vx /= vl; vy /= vl;
       const off = F.thickness * endAmp * endR;
-      push({ x: b.x + vx * off, y: b.y + vy * off, z: b.z }, endAmp);
+      push({ x: b.x + vx * off, y: b.y + vy * off, z: b.z + zOff(endAmp, endRz) }, endAmp);
     } else {
       push(b, 0);
     }

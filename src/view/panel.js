@@ -79,6 +79,7 @@ const BLEND_TIP = "How this layer combines with the ones above it: union adds it
 
 const FUZZ = [
   { k: "thickness", swatch: true, label: "Thickness (mm)", kind: "range", min: 0.05, max: 1.5, step: 0.01, tip: "How far the nozzle wanders from the wall. Bambu's default is 0.3." },
+  { k: "zJitter", label: "Vertical (mm)", kind: "range", min: 0, max: 0.15, step: 0.005, tip: "Also wobbles the nozzle up and down, which adds a faint ripple between layers. Keep it well under your layer height: 0.02 to 0.08 is light. 0 turns it off. On layer 1 it only ever moves up." },
   { k: "pointDist", swatch: true, label: "Point distance (mm)", kind: "range", min: 0.1, max: 3, step: 0.05, tip: "Spacing between wiggles along the wall. Smaller is finer. Bambu's default is 0.8." },
   { k: "walls", label: "Walls", kind: "select", options: [["all", "every outer wall"], ["contour", "skip holes"], ["outermost", "outermost skin only"]], tip: "Skip holes leaves walls inside holes smooth, like Bambu's Contour option. Outermost skin only fuzzes just the surface you see from outside: looking out from the pattern center, only the furthest wall in each direction. A lamp's inside face, socket tube and cable slot stay smooth." },
 ];
