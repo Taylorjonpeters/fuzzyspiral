@@ -3,13 +3,14 @@
 
 import { parseGcode } from "./core/parse.js";
 import { applyFuzz, maskSampler, objectFrames } from "./core/fuzz.js";
+import { addedSeconds } from "./core/estimate.js";
 import { emitGcode } from "./core/emit.js";
 import { runPoints } from "./core/geometry.js";
 import { readArchive, plateGcode, checkMd5, writeArchive } from "./io/threemf.js";
 
 /** @type {{name:string, archive: any, plate: number, parsed: any} | null} */
 let doc = null;
-/** @type {{key: string, result: ReturnType<typeof applyFuzz>} | null} */
+/** @type {{key: string, result: ReturnType<typeof applyFuzz>, added?: number} | null} */
 let cache = null;
 
 const isZip = (b) => b[0] === 0x50 && b[1] === 0x4b;
@@ -47,6 +48,9 @@ function loadPlate(plate) {
 function previewBuffers(settings, view) {
   const p = doc.parsed;
   const { out, frames, stats } = fuzzed(settings);
+  // Kept with the fuzz result, so switching views doesn't time the walls again.
+  cache.added ??= addedSeconds(p, out);
+  const time = { baseline: p.slicerSeconds, added: cache.added };
   const mask = maskSampler(settings, objectFrames(p, settings.center));
   let n = 0;
   p.runs.forEach((r, k) => { n += view === "fuzzed" && out[k] ? out[k].length : r.segs.length; });
@@ -84,7 +88,7 @@ function previewBuffers(settings, view) {
     for (let i = seg0; i < v / 2; i++) bead.set([r.layer, r.width, r.height], i * 3);
   });
   for (let L = 0; L < layerStart.length; L++) if (layerStart[L] < 0) layerStart[L] = v;
-  return { pos, amp, bead, layerStart, frames, stats };
+  return { pos, amp, bead, layerStart, frames, stats: { ...stats, time } };
 }
 
 function exportBytes(settings, format) {
