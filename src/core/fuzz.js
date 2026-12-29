@@ -6,6 +6,7 @@
 
 import { evalMask } from "./patterns.js";
 import { rng, perlin3 } from "./noise.js";
+import { smoothRun } from "./smooth.js";
 import { airSides, runPoints, outerProfiles } from "./geometry.js";
 
 /**
@@ -14,7 +15,9 @@ import { airSides, runPoints, outerProfiles } from "./geometry.js";
  * @property {number} zJitter        max vertical offset, mm, added on top of the sideways fuzz; 0 = off.
  *   Meant to stay well under a layer height (0.02 to 0.1 mm): it adds a faint ripple between layers
  * @property {number} pointDist      mean spacing of new points, mm (Bambu default 0.8)
- * @property {'classic'|'perlin'} noise
+ *   (classic and perlin only; smooth picks its own spacing)
+ * @property {'classic'|'smooth'|'perlin'} noise
+ * @property {number} waveLength     smooth only: mean distance from crest to crest, mm
  * @property {number} noiseScale     perlin feature size, mm
  * @property {'both'|'outward'} mode
  * @property {number} seed
@@ -41,6 +44,7 @@ export const DEFAULT_FUZZ = {
   pointDist: 0.8,
   noise: "classic",
   noiseScale: 1.5,
+  waveLength: 5,
   mode: "both",
   seed: 1,
   maxPtsPerMm: 5,
@@ -160,6 +164,7 @@ function fuzzRun(run, side, F, spacing, mask, perlin, rand, randZ) {
     return run.layer <= 1 && o < 0 ? 0 : o;
   };
   const m = (p) => mask(p, run);
+  if (F.noise === "smooth") return smoothRun(run, side, F, m, rand, randZ, zOff);
   const normal = (k) => {
     const a = pts[k], b = pts[k + 1];
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;

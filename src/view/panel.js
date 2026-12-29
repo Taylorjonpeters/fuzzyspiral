@@ -80,12 +80,13 @@ const BLEND_TIP = "How this layer combines with the ones above it: union adds it
 const FUZZ = [
   { k: "thickness", swatch: true, label: "Thickness (mm)", kind: "range", min: 0.05, max: 1.5, step: 0.01, tip: "How far the nozzle wanders from the wall. Bambu's default is 0.3." },
   { k: "zJitter", label: "Vertical (mm)", kind: "range", min: 0, max: 0.15, step: 0.005, tip: "Also wobbles the nozzle up and down, which adds a faint ripple between layers. Keep it well under your layer height: 0.02 to 0.08 is light. 0 turns it off. On layer 1 it only ever moves up." },
-  { k: "pointDist", swatch: true, label: "Point distance (mm)", kind: "range", min: 0.1, max: 3, step: 0.05, tip: "Spacing between wiggles along the wall. Smaller is finer. Bambu's default is 0.8." },
+  { k: "pointDist", swatch: true, label: "Point distance (mm)", kind: "range", min: 0.1, max: 3, step: 0.05, when: (f) => f.noise !== "smooth", tip: "Spacing between wiggles along the wall. Smaller is finer. Bambu's default is 0.8." },
+  { k: "waveLength", swatch: true, label: "Wave length (mm)", kind: "range", min: 2, max: 15, step: 0.5, when: (f) => f.noise === "smooth", tip: "Distance along the wall from one bump to the next. Longer is gentler. Raise it along with thickness to keep the curves soft." },
   { k: "walls", label: "Walls", kind: "select", options: [["all", "every outer wall"], ["contour", "skip holes"], ["outermost", "outermost skin only"]], tip: "Skip holes leaves walls inside holes smooth, like Bambu's Contour option. Outermost skin only fuzzes just the surface you see from outside: looking out from the pattern center, only the furthest wall in each direction. A lamp's inside face, socket tube and cable slot stay smooth." },
 ];
 
 const FUZZ_MORE = [
-  { k: "noise", swatch: true, label: "Noise", kind: "select", options: [["classic", "classic (random)"], ["perlin", "Perlin (smooth)"]], tip: "Classic matches slicer fuzzy skin. Perlin varies smoothly, so neighbouring layers line up into a texture." },
+  { k: "noise", swatch: true, label: "Noise", kind: "select", options: [["classic", "classic (random)"], ["smooth", "smooth waves"], ["perlin", "Perlin (3D texture)"]], tip: "Classic jumps at random from point to point, like slicer fuzzy skin. Smooth waves flows in and out along the wall without sharp turns, different on every layer. Perlin lines up between neighbouring layers, so it reads as one surface texture." },
   { k: "noiseScale", swatch: true, label: "Perlin scale (mm)", kind: "range", min: 0.2, max: 10, step: 0.1, when: (f) => f.noise === "perlin", tip: "Size of the Perlin texture's features." },
   { k: "mode", label: "Direction", swatch: true, kind: "select", options: [["both", "in and out"], ["outward", "outward only"]], tip: "Outward only never cuts into the part, so dimensions stay at least nominal." },
   { k: "seed", swatch: true, label: "Seed", kind: "number", step: 1, tip: "Change for a different random texture with the same settings." },
@@ -242,7 +243,7 @@ export function mountPanel(root, state, actions) {
       h("button", { title: "Click a point on the bed in the preview to wrap patterns around it", onclick: actions.pickCenter }, "Pick center on bed"),
     ]);
     if (extra) extra.open = wasOpen;
-    fuzzHost.replaceChildren(...FUZZ.map((s) => control(f, s, onFuzz)), extra);
+    fuzzHost.replaceChildren(...FUZZ.filter((s) => !s.when || s.when(f)).map((s) => control(f, s, onFuzz)), extra);
   };
 
   const presetSel = h("select", { title: "Replace the pattern with a ready-made one" },

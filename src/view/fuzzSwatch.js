@@ -1,4 +1,5 @@
-// A close-up of the fuzz on a short straight wall, drawn top-down at a fixed zoom.
+// A close-up of the fuzz on a short straight wall, drawn top-down. The zoom is
+// fixed, except that long smooth waves zoom out until two of them fit.
 //
 // On a whole part, 0.3 mm of jitter is a few pixels, so thickness and point distance are hard to
 // judge from the main preview. The swatch runs the real fuzz code on a synthetic wall, so what
@@ -7,15 +8,14 @@
 import { applyFuzz } from "../core/fuzz.js";
 import { makeLayer } from "../core/patterns.js";
 
-const VIEW_MM = 8;         // wall length shown
-const PAD_MM = 4;          // extra wall each side, so the unmoved seam ends stay out of view
+const VIEW_MM = 8;         // wall length shown, at least
+const PAD_MM = 4;          // extra wall each side, at least, so the unmoved seam ends stay out of view
 const BEAD_MM = 0.42;      // typical outer-wall line width
 const W = 280, H = 120;    // CSS pixels
-const SCALE = W / VIEW_MM; // px per mm
 
 /** A single straight outer wall, in the shape parse.js produces. */
-function syntheticWall() {
-  const x0 = -PAD_MM, x1 = VIEW_MM + PAD_MM;
+function syntheticWall(view, pad) {
+  const x0 = -pad, x1 = view + pad;
   return {
     runs: [{
       start: 0, end: 0, layer: 2, obj: "",
@@ -45,10 +45,14 @@ export function createSwatch() {
   document.body.append(el);
 
   const ctx = canvas.getContext("2d");
-  const wall = syntheticWall();
 
   /** @param {import('../core/fuzz.js').FuzzSettings} fuzz */
   function draw(fuzz) {
+    const smooth = fuzz.noise === "smooth";
+    const view = smooth ? Math.max(VIEW_MM, 2 * fuzz.waveLength) : VIEW_MM;
+    // Smooth fuzz fades in over half a wave from each end of the wall.
+    const wall = syntheticWall(view, smooth ? Math.max(PAD_MM, fuzz.waveLength) : PAD_MM);
+    const SCALE = W / view; // px per mm
     const settings = {
       fuzz: { ...fuzz, skipFirstLayer: false, walls: "all" },
       center: { mode: "auto" },
@@ -94,7 +98,7 @@ export function createSwatch() {
     // New points, so point distance reads directly.
     ctx.fillStyle = accent;
     for (const p of pts) {
-      if (p.x < 0 || p.x > VIEW_MM) continue;
+      if (p.x < 0 || p.x > view) continue;
       ctx.beginPath();
       ctx.arc(X(p.x), Y(p.y), 1.6, 0, Math.PI * 2);
       ctx.fill();
@@ -113,8 +117,8 @@ export function createSwatch() {
     ctx.font = "10px system-ui, sans-serif";
     ctx.fillText("1 mm", 12 + SCALE, by + 3.5);
 
-    const shown = pts.filter((p) => p.x >= 0 && p.x <= VIEW_MM).length;
-    caption.textContent = `Top-down close-up of ${VIEW_MM} mm of wall · ${shown} points · blue is the original bead`;
+    const shown = pts.filter((p) => p.x >= 0 && p.x <= view).length;
+    caption.textContent = `Top-down close-up of ${view} mm of wall · ${shown} points · blue is the original bead`;
   }
 
   /** Place the swatch beside `anchor`: right of the sidebar, or below it when stacked. */

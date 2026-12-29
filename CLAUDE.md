@@ -30,6 +30,7 @@ the next session. Read it before changing `core/`.
 - `src/core/geometry.js`: arcs, winding, hole detection (which side is air)
 - `src/core/patterns.js`: mask layers, blend stack, presets
 - `src/core/fuzz.js`: the fuzz itself
+- `src/core/smooth.js`: smooth-wave fuzz, which resamples the wall instead of jittering its points
 - `src/core/emit.js`: rebuilds the G-code text
 - `src/io/threemf.js`: unzip, md5 check, repack
 - `src/worker.js`: holds the parsed file; preview and export run here
