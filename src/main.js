@@ -5,6 +5,7 @@ import "@fontsource-variable/schibsted-grotesk";
 import "./styles.css";
 import { createPreview } from "./view/preview.js";
 import { mountPanel } from "./view/panel.js";
+import { createTimeBox } from "./view/timeBox.js";
 import { DEFAULT_FUZZ } from "./core/fuzz.js";
 import { PRESETS, spiralFromStroke, gradientFromStroke, tightenGradient } from "./core/patterns.js";
 
@@ -91,6 +92,7 @@ function showError(title, message) {
 const settingsSnapshot = () => JSON.parse(JSON.stringify(state.settings));
 
 const preview = createPreview($("stage"));
+const timeBox = createTimeBox($("stage"));
 
 // Only the newest preview request matters; older ones are dropped when they land.
 let previewSeq = 0;
@@ -107,6 +109,7 @@ async function refreshPreview() {
     applyLayerRange();
     const s = d.stats;
     $("stats").textContent = `${s.runsChanged.toLocaleString()} / ${state.info.runs.toLocaleString()} walls fuzzed`;
+    timeBox.update(s.time);
     $("stats").title = `${s.runsChanged.toLocaleString()} of ${state.info.runs.toLocaleString()} outer-wall runs changed. Moves: ${s.pointsBefore.toLocaleString()} → ${s.pointsAfter.toLocaleString()}.`;
     setBusy(false);
   } catch (e) {
