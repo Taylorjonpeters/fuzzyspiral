@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { CHANGELOG } from "../src/changelog.js";
 import { zipSync, strToU8, strFromU8, unzipSync } from "fflate";
 import { parseGcode } from "../src/core/parse.js";
 import { applyFuzz } from "../src/core/fuzz.js";
@@ -12,6 +14,22 @@ const everywhere = { fuzz: { seed: 7 }, center: { mode: "auto" }, stack: [makeLa
 const nowhere = { fuzz: { seed: 7 }, center: { mode: "auto" }, stack: [] };
 
 const md5 = (s) => createHash("md5").update(s).digest("hex");
+
+describe("changelog", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  it("has its newest entry at the package.json version", () => {
+    expect(CHANGELOG[0].version).toBe(pkg.version);
+  });
+  it("lists entries newest first, with semver versions that only go up", () => {
+    const num = (v) => v.split(".").map(Number);
+    for (let i = 1; i < CHANGELOG.length; i++) {
+      expect(CHANGELOG[i - 1].id > CHANGELOG[i].id).toBe(true);
+      const [a, b] = [num(CHANGELOG[i - 1].version), num(CHANGELOG[i].version)];
+      expect(a[0] * 1e6 + a[1] * 1e3 + a[2]).toBeGreaterThan(b[0] * 1e6 + b[1] * 1e3 + b[2]);
+    }
+    for (const e of CHANGELOG) expect(e.version).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+});
 
 describe("parse", () => {
   it("finds one outer-wall run per loop and ignores inner walls and wipes", () => {
