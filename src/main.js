@@ -5,11 +5,14 @@ import "@fontsource-variable/schibsted-grotesk";
 import "./styles.css";
 import { createPreview } from "./view/preview.js";
 import { mountPanel } from "./view/panel.js";
+import { mountWhatsNew } from "./view/whatsNew.js";
 import { createTimeBox } from "./view/timeBox.js";
 import { DEFAULT_FUZZ } from "./core/fuzz.js";
 import { PRESETS, spiralFromStroke, gradientFromStroke, tightenGradient } from "./core/patterns.js";
 
 const STORE = "fuzzyspiral.settings.v1";
+// A browser that already saved settings is a returning visitor. Read it before anything saves.
+const returning = (() => { try { return localStorage.getItem(STORE) !== null; } catch { return false; } })();
 const $ = (id) => document.getElementById(id);
 
 const defaults = () => ({
@@ -94,36 +97,54 @@ const settingsSnapshot = () => JSON.parse(JSON.stringify(state.settings));
 const preview = createPreview($("stage"));
 const timeBox = createTimeBox($("stage"));
 
-// Only the newest preview request matters; older ones are dropped when they land.
-let previewSeq = 0;
+// One preview runs at a time. A change made meanwhile marks it outdated: its result is dropped and
+// one more runs with the newest settings, so quick changes never pile up in the worker.
 let previewTimer = 0;
-async function refreshPreview() {
+let previewWanted = false;
+/** @type {Promise<void> | null} */
+let previewRun = null;
+function refreshPreview() {
   if (!state.info) return;
-  const seq = ++previewSeq;
+  clearTimeout(previewTimer);
+  previewWanted = true;
+  return (previewRun ??= runPreviews());
+}
+async function runPreviews() {
   setBusy(true);
   const done = startWork("Updating preview…", "stage");
   try {
-    const d = await call({ type: "preview", settings: settingsSnapshot(), view: state.view });
-    if (seq !== previewSeq) return;
-    preview.setData(d);
-    applyLayerRange();
-    const s = d.stats;
-    $("stats").textContent = `${s.runsChanged.toLocaleString()} / ${state.info.runs.toLocaleString()} walls fuzzed`;
-    timeBox.update(s.time);
-    $("stats").title = `${s.runsChanged.toLocaleString()} of ${state.info.runs.toLocaleString()} outer-wall runs changed. Moves: ${s.pointsBefore.toLocaleString()} → ${s.pointsAfter.toLocaleString()}.`;
-    setBusy(false);
-  } catch (e) {
-    setBusy(false);
-    showError("Preview failed", e.message);
+    while (previewWanted) {
+      previewWanted = false;
+      try {
+        const d = await call({ type: "preview", settings: settingsSnapshot(), view: state.view });
+        if (!previewWanted) showPreview(d);
+      } catch (e) {
+        if (!previewWanted) showError("Preview failed", e.message);
+      }
+    }
   } finally {
+    previewRun = null;
+    setBusy(false);
     done();
   }
 }
+function showPreview(d) {
+  preview.setData(d);
+  applyLayerRange();
+  const s = d.stats;
+  $("stats").textContent = `${s.runsChanged.toLocaleString()} / ${state.info.runs.toLocaleString()} walls fuzzed`;
+  timeBox.update(s.time);
+  $("stats").title = `${s.runsChanged.toLocaleString()} of ${state.info.runs.toLocaleString()} outer-wall runs changed. Moves: ${s.pointsBefore.toLocaleString()} → ${s.pointsAfter.toLocaleString()}.`;
+}
+// While a slider is held, the close-up or the guide sleeve shows the change; the preview waits
+// for release. Keyboard nudges and drawing on the model still update after a short pause.
+let sliderHeld = false;
+let changedWhileHeld = false;
 const changed = () => {
   saveSettings();
   clearTimeout(previewTimer);
-  // While a pattern slider is held, the guide sleeve shows the change; fuzz once it's let go.
-  if (!guiding) previewTimer = setTimeout(refreshPreview, 120);
+  if (sliderHeld) changedWhileHeld = true;
+  else if (!guiding) previewTimer = setTimeout(refreshPreview, 120);
 };
 
 // Pattern guide: while a spiral or gradient slider moves, a sleeve on the model shows the layer
@@ -145,9 +166,19 @@ function endGuide() {
   preview.hideGuide();
   refreshPreview();
 }
-addEventListener("pointerdown", () => { pointerHeld = true; }, true);
-addEventListener("pointerup", () => { pointerHeld = false; endGuide(); });
-addEventListener("pointercancel", () => { pointerHeld = false; endGuide(); });
+function releasePointer() {
+  pointerHeld = sliderHeld = false;
+  const refresh = changedWhileHeld;
+  changedWhileHeld = false;
+  if (guiding) endGuide();
+  else if (refresh) refreshPreview();
+}
+addEventListener("pointerdown", (e) => {
+  pointerHeld = true;
+  sliderHeld = e.target instanceof Element && e.target.matches('input[type="range"]');
+}, true);
+addEventListener("pointerup", releasePointer);
+addEventListener("pointercancel", releasePointer);
 
 const panel = mountPanel($("panel"), state, {
   changed,
@@ -356,6 +387,9 @@ async function doExport(format) {
 }
 $("export3mf").addEventListener("click", () => doExport("3mf"));
 $("help").addEventListener("click", () => $("helpDialog").showModal());
+if (typeof __APP_VERSION__ !== "undefined") $("appVersion").textContent = `v${__APP_VERSION__}`;
+const whatsNew = mountWhatsNew($("whatsNewDialog"), { returning });
+$("appVersion").addEventListener("click", () => whatsNew.openAll());
 $("exportGcode").addEventListener("click", () => doExport("gcode"));
 
 // Pattern settings as a file, for sharing or keeping a library of looks.
